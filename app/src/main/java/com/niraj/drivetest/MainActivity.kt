@@ -17,6 +17,10 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import com.google.android.gms.ads.AdRequest
+import com.google.android.gms.ads.AdSize
+import com.google.android.gms.ads.AdView
+import com.google.android.gms.ads.MobileAds
 import java.io.File
 
 class MainActivity : Activity(), LiveMonitor.Listener {
@@ -40,6 +44,7 @@ class MainActivity : Activity(), LiveMonitor.Listener {
     private var tab = 0
     private var pendingSave: File? = null
     private var wasRecording = false
+    private var adView: AdView? = null
 
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -112,7 +117,12 @@ class MainActivity : Activity(), LiveMonitor.Listener {
             setPadding(dp(22), dp(13), dp(22), dp(13))
         }
         bar.addView(startBtn)
-        root.addView(bar, lp(MATCH, WRAP).apply { setMargins(dp(10), dp(4), dp(10), dp(8)) })
+        root.addView(bar, lp(MATCH, WRAP).apply { setMargins(dp(10), dp(4), dp(10), dp(4)) })
+
+        // banner ad under the control bar
+        val adBox = FrameLayout(this)
+        root.addView(adBox, lp(MATCH, WRAP))
+        setupAd(adBox)
 
         setContentView(root)
         root.setOnApplyWindowInsetsListener { v, insets ->
@@ -164,9 +174,24 @@ class MainActivity : Activity(), LiveMonitor.Listener {
         super.onStop()
     }
 
-    override fun onResume() { super.onResume(); mapPage.onResume() }
-    override fun onPause() { mapPage.onPause(); super.onPause() }
-    override fun onDestroy() { mapPage.onDetach(); super.onDestroy() }
+    override fun onResume() { super.onResume(); mapPage.onResume(); adView?.resume() }
+    override fun onPause() { adView?.pause(); mapPage.onPause(); super.onPause() }
+    override fun onDestroy() { adView?.destroy(); mapPage.onDetach(); super.onDestroy() }
+
+    private fun setupAd(box: FrameLayout) {
+        try {
+            MobileAds.initialize(this) {}
+            val widthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
+            val ad = AdView(this)
+            ad.adUnitId = getString(R.string.admob_banner_id)
+            ad.setAdSize(AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(this, widthDp))
+            box.addView(ad, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER_HORIZONTAL))
+            ad.loadAd(AdRequest.Builder().build())
+            adView = ad
+        } catch (e: Throwable) {
+            box.visibility = View.GONE
+        }
+    }
 
     // ───── tabs ─────
     private fun selectTab(i: Int) {

@@ -24,8 +24,8 @@ android {
         applicationId = "com.niraj.drivetest"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
     }
 
     signingConfigs {
@@ -79,4 +79,6 @@ kotlin {
 dependencies {
     // OpenStreetMap map view (no Google Maps API key needed)
     implementation("org.osmdroid:osmdroid-android:6.1.20")
+    // Google AdMob banner ads (IDs are in res/values/ads.xml)
+    implementation("com.google.android.gms:play-services-ads:23.6.0")
 }
