@@ -455,6 +455,7 @@ class LogsPage(
     private val ctx: Context,
     private val onUploadSites: () -> Unit,
     private val onClearSites: () -> Unit,
+    private val onTemplate: () -> Unit,
     private val onShare: (File) -> Unit,
     private val onSave: (File) -> Unit,
     private val onKml: (File) -> Unit,
@@ -500,6 +501,7 @@ class LogsPage(
         val sb = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         sb.addView(ctx.button(if (SiteDb.isEmpty) "UPLOAD SITE LIST" else "REPLACE LIST", 0xFF7C3AED.toInt()) { onUploadSites() },
             lp(0, WRAP, 1.6f).apply { rightMargin = ctx.dp(6) })
+        sb.addView(ctx.button("TEMPLATE", C.CARD2) { onTemplate() }, lp(0, WRAP, 1.2f).apply { if (!SiteDb.isEmpty) rightMargin = ctx.dp(6) })
         if (!SiteDb.isEmpty) sb.addView(ctx.button("CLEAR", C.CARD2) { onClearSites() }, lp(0, WRAP, 1f))
         sc.addView(sb)
         list.addView(sc, lp(MATCH, WRAP).apply { bottomMargin = ctx.dp(12) })

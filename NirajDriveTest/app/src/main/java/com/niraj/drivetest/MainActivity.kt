@@ -90,7 +90,7 @@ class MainActivity : Activity(), LiveMonitor.Listener {
         cellPage = CellPage(this)
         mapPage = MapPage(this)
         graphPage = GraphPage(this)
-        logsPage = LogsPage(this, ::uploadSites, ::confirmClearSites, ::shareFile, ::saveFile, ::exportKml, ::makeReport, ::confirmDelete)
+        logsPage = LogsPage(this, ::uploadSites, ::confirmClearSites, ::siteTemplate, ::shareFile, ::saveFile, ::exportKml, ::makeReport, ::confirmDelete)
         pages = listOf(cellPage.view, mapPage.view, graphPage.view, logsPage.view)
         pages.forEach { content.addView(it, FrameLayout.LayoutParams(MATCH, MATCH)) }
         root.addView(content, lp(MATCH, 0, 1f))
@@ -470,6 +470,19 @@ class MainActivity : Activity(), LiveMonitor.Listener {
                 if (tab == 3) logsPage.refresh()
             }
         }.start()
+    }
+
+    /** Example site list the user can fill in Excel and upload. */
+    private fun siteTemplate() {
+        val f = File(LogFileProvider.dir(this), "site_list_template.csv")
+        try {
+            f.writeText("\uFEFFSite ID,Site Name,Latitude,Longitude\r\n" +
+                "EXAMPLE001,Example site 1,27.69500,85.31400\r\n" +
+                "EXAMPLE002,Example site 2,27.67850,85.34950\r\n", Charsets.UTF_8)
+            fileReady(f, "Site list template")
+        } catch (e: Exception) {
+            Toast.makeText(this, "Could not make template: ${e.message}", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun confirmClearSites() {
