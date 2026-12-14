@@ -1,9 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!--
-      REPLACE these two with your own IDs from admob.google.com before publishing.
-      The values below are Google's official TEST IDs: they show "Test Ad" and earn nothing.
-    -->
-    <string name="admob_app_id" translatable="false">ca-app-pub-3940256099942544~3347511713</string>
-    <string name="admob_banner_id" translatable="false">ca-app-pub-3940256099942544/6300978111</string>
+    <!-- AdMob IDs for Niraj Drive Test (admob.google.com) -->
+    <string name="admob_app_id" translatable="false">ca-app-pub-7782807966486140~4310800466</string>
+    <string name="admob_banner_id" translatable="false">ca-app-pub-7782807966486140/8861253719</string>
 </resources>
