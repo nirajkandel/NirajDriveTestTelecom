@@ -21,6 +21,12 @@ class LogFileProvider : ContentProvider() {
         fun uri(ctx: Context, f: File): Uri =
             Uri.parse("content://${ctx.packageName}.logs/" + Uri.encode(f.name))
 
+        fun mime(name: String): String = when {
+            name.endsWith(".pdf") -> "application/pdf"
+            name.endsWith(".kml") -> "application/vnd.google-earth.kml+xml"
+            else -> "text/csv"
+        }
+
         fun list(ctx: Context): List<File> =
             dir(ctx).listFiles { f -> f.isFile && f.name.endsWith(".csv") }
                 ?.sortedByDescending { it.lastModified() } ?: emptyList()
@@ -49,7 +55,7 @@ class LogFileProvider : ContentProvider() {
         val cols: Array<String> = projection?.map { it }?.toTypedArray()
             ?: arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
         val c = MatrixCursor(cols)
-        c.addRow(cols.map {
+        c.addRow(cols.map<String, Any?> {
             when (it) {
                 OpenableColumns.DISPLAY_NAME -> f.name
                 OpenableColumns.SIZE -> f.length()
@@ -59,7 +65,7 @@ class LogFileProvider : ContentProvider() {
         return c
     }
 
-    override fun getType(uri: Uri): String = "text/csv"
+    override fun getType(uri: Uri): String = mime(uri.lastPathSegment ?: "")
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
     override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
     override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = 0

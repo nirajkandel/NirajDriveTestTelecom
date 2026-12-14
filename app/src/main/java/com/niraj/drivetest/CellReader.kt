@@ -117,7 +117,7 @@ object CellReader {
             tac = id.tac.ok(),
             pci = id.pci.ok(),
             arfcn = earfcn,
-            band = bands ?: Bands.lte(earfcn),
+            band = Bands.lte(earfcn) ?: bands,
             bwMhz = if (Build.VERSION.SDK_INT >= 28) id.bandwidth.ok()?.let { if (it > 0) it / 1000 else null } else null,
             rsrp = ss.rsrp.ok().range(-156, -31),
             rsrq = ss.rsrq.ok().range(-43, 20),
@@ -148,7 +148,7 @@ object CellReader {
             tac = id.tac.ok(),
             pci = id.pci.ok(),
             arfcn = arfcn,
-            band = bands ?: Bands.nr(arfcn),
+            band = Bands.nr(arfcn) ?: bands,
             rsrp = ss.ssRsrp.ok().range(-156, -31),
             rsrq = ss.ssRsrq.ok().range(-43, 20),
             sinr = ss.ssSinr.ok().range(-23, 40),
@@ -169,7 +169,7 @@ object CellReader {
             mcc = mcc, mnc = mnc,
             cid = cid,
             nodeId = cid?.shr(16),
-            sector = cid?.and(0xFFFF),
+            sector = cid?.and(0xFFFF)?.rem(10),   // NTC: last digit of the cell ID = sector
             tac = id.lac.ok(),
             pci = id.psc.ok(),
             arfcn = id.uarfcn.ok(),
@@ -191,6 +191,7 @@ object CellReader {
             registered = info.isRegistered,
             mcc = mcc, mnc = mnc,
             cid = id.cid.ok()?.toLong(),
+            sector = id.cid.ok()?.toLong()?.rem(10),   // NTC: last digit of the cell ID = sector
             tac = id.lac.ok(),
             pci = id.bsic.ok(),
             arfcn = id.arfcn.ok(),
@@ -223,22 +224,37 @@ object CellReader {
 }
 
 /** Frequency-number → band lookups (used when the phone doesn't report the band). */
+/** Frequency-number → band and downlink frequency lookups. */
 object Bands {
-    private val LTE = arrayOf(
-        intArrayOf(1, 0, 599), intArrayOf(2, 600, 1199), intArrayOf(3, 1200, 1949),
-        intArrayOf(4, 1950, 2399), intArrayOf(5, 2400, 2649), intArrayOf(7, 2750, 3449),
-        intArrayOf(8, 3450, 3799), intArrayOf(12, 5010, 5179), intArrayOf(13, 5180, 5279),
-        intArrayOf(17, 5730, 5849), intArrayOf(18, 5850, 5999), intArrayOf(19, 6000, 6149),
-        intArrayOf(20, 6150, 6449), intArrayOf(25, 8040, 8689), intArrayOf(26, 8690, 9039),
-        intArrayOf(28, 9210, 9659), intArrayOf(32, 9920, 10359), intArrayOf(38, 37750, 38249),
-        intArrayOf(39, 38250, 38649), intArrayOf(40, 38650, 39649), intArrayOf(41, 39650, 41589),
-        intArrayOf(42, 41590, 43589), intArrayOf(43, 43590, 45589), intArrayOf(66, 66436, 67335),
-        intArrayOf(71, 68586, 68935)
+    // band, DL low edge (MHz), N_offs, range start, range end, common name
+    private class Lte(val b: Int, val fLow: Double, val nOff: Int, val lo: Int, val hi: Int, val name: String)
+
+    private val LTE = listOf(
+        Lte(1, 2110.0, 0, 0, 599, "2100"), Lte(2, 1930.0, 600, 600, 1199, "1900"),
+        Lte(3, 1805.0, 1200, 1200, 1949, "1800"), Lte(4, 2110.0, 1950, 1950, 2399, "AWS"),
+        Lte(5, 869.0, 2400, 2400, 2649, "850"), Lte(7, 2620.0, 2750, 2750, 3449, "2600"),
+        Lte(8, 925.0, 3450, 3450, 3799, "900"), Lte(12, 729.0, 5010, 5010, 5179, "700"),
+        Lte(13, 746.0, 5180, 5180, 5279, "700"), Lte(17, 734.0, 5730, 5730, 5849, "700"),
+        Lte(18, 860.0, 5850, 5850, 5999, "800"), Lte(19, 875.0, 6000, 6000, 6149, "800"),
+        Lte(20, 791.0, 6150, 6150, 6449, "800"), Lte(25, 1930.0, 8040, 8040, 8689, "1900"),
+        Lte(26, 859.0, 8690, 8690, 9039, "850"), Lte(28, 758.0, 9210, 9210, 9659, "700"),
+        Lte(32, 1452.0, 9920, 9920, 10359, "1500"), Lte(38, 2570.0, 37750, 37750, 38249, "2600 TDD"),
+        Lte(39, 1880.0, 38250, 38250, 38649, "1900 TDD"), Lte(40, 2300.0, 38650, 38650, 39649, "2300 TDD"),
+        Lte(41, 2496.0, 39650, 39650, 41589, "2500 TDD"), Lte(42, 3400.0, 41590, 41590, 43589, "3500 TDD"),
+        Lte(43, 3600.0, 43590, 43590, 45589, "3700 TDD"), Lte(66, 2110.0, 66436, 66436, 67335, "AWS-3"),
+        Lte(71, 617.0, 68586, 68586, 68935, "600")
+    )
+
+    private val NAMES = mapOf(
+        "B1" to "2100", "B2" to "1900", "B3" to "1800", "B5" to "850", "B7" to "2600", "B8" to "900",
+        "B20" to "800", "B28" to "700", "B38" to "2600 TDD", "B40" to "2300 TDD", "B41" to "2500 TDD",
+        "n1" to "2100", "n3" to "1800", "n5" to "850", "n8" to "900", "n28" to "700", "n41" to "2500",
+        "n77" to "3700", "n78" to "3500", "n258" to "26 GHz"
     )
 
     fun lte(earfcn: Int?): String? {
         earfcn ?: return null
-        return LTE.firstOrNull { earfcn in it[1]..it[2] }?.let { "B${it[0]}" }
+        return LTE.firstOrNull { earfcn in it.lo..it.hi }?.let { "B${it.b}" }
     }
 
     fun nr(arfcn: Int?): String? {
@@ -260,10 +276,10 @@ object Bands {
     fun umts(uarfcn: Int?): String? {
         uarfcn ?: return null
         return when (uarfcn) {
-            in 10562..10838 -> "B1 (2100)"
-            in 2937..3088 -> "B8 (900)"
-            in 4357..4458 -> "B5 (850)"
-            in 9662..9938 -> "B2 (1900)"
+            in 10562..10838 -> "B1"
+            in 2937..3088 -> "B8"
+            in 4357..4458 -> "B5"
+            in 9662..9938 -> "B2"
             else -> null
         }
     }
@@ -271,10 +287,45 @@ object Bands {
     fun gsm(arfcn: Int?): String? {
         arfcn ?: return null
         return when (arfcn) {
-            in 1..124, in 975..1023, 0 -> "GSM900"
+            in 0..124, in 975..1023 -> "GSM900"
             in 512..885 -> "DCS1800"
             in 128..251 -> "GSM850"
             else -> null
         }
     }
+
+    /** Short band label with common frequency name, e.g. "B3 (1800)". */
+    fun pretty(band: String?): String? {
+        band ?: return null
+        val first = band.substringBefore("/")
+        val n = NAMES[first] ?: return band
+        return "$band ($n)"
+    }
+
+    /** Downlink centre frequency in MHz for the given RAT and channel number. */
+    fun dlMhz(rat: String?, ch: Int?): Double? {
+        ch ?: return null
+        return when (rat) {
+            "LTE" -> LTE.firstOrNull { ch in it.lo..it.hi }?.let { it.fLow + 0.1 * (ch - it.nOff) }
+            "NR" -> when {
+                ch < 600000 -> 0.005 * ch
+                ch < 2016667 -> 3000.0 + 0.015 * (ch - 600000)
+                else -> 24250.08 + 0.06 * (ch - 2016667)
+            }
+            "WCDMA" -> when (ch) {
+                in 2937..3088 -> 340.0 + 0.2 * ch
+                else -> 0.2 * ch
+            }
+            "GSM" -> when (ch) {
+                in 0..124 -> 935.0 + 0.2 * ch
+                in 975..1023 -> 935.0 + 0.2 * (ch - 1024)
+                in 512..885 -> 1805.2 + 0.2 * (ch - 512)
+                in 128..251 -> 869.2 + 0.2 * (ch - 128)
+                else -> null
+            }
+            else -> null
+        }
+    }
+
+    fun mhzText(v: Double?): String? = v?.let { String.format(java.util.Locale.US, "%.1f", it) }
 }

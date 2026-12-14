@@ -24,6 +24,7 @@ class MainActivity : Activity(), LiveMonitor.Listener {
     companion object {
         private const val REQ_PERMS = 1
         private const val REQ_SAVE = 2
+        private const val REQ_SITES = 3
     }
 
     private lateinit var cellPage: CellPage
@@ -44,6 +45,7 @@ class MainActivity : Activity(), LiveMonitor.Listener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         MapPage.initOsm(this)
+        SiteDb.load(this)
         setupEdgeToEdge()
 
         val root = LinearLayout(this).apply {
@@ -88,7 +90,7 @@ class MainActivity : Activity(), LiveMonitor.Listener {
         cellPage = CellPage(this)
         mapPage = MapPage(this)
         graphPage = GraphPage(this)
-        logsPage = LogsPage(this, ::shareFile, ::saveFile, ::confirmDelete)
+        logsPage = LogsPage(this, ::uploadSites, ::confirmClearSites, ::shareFile, ::saveFile, ::exportKml, ::makeReport, ::confirmDelete)
         pages = listOf(cellPage.view, mapPage.view, graphPage.view, logsPage.view)
         pages.forEach { content.addView(it, FrameLayout.LayoutParams(MATCH, MATCH)) }
         root.addView(content, lp(MATCH, 0, 1f))
@@ -216,7 +218,12 @@ class MainActivity : Activity(), LiveMonitor.Listener {
             statusText.text = String.format(java.util.Locale.US, "● REC  %02d:%02d:%02d", sec / 3600, (sec % 3600) / 60, sec % 60)
             statusText.setTextColor(C.RED)
             val gps = if (LiveMonitor.latest?.lat == null) " · no GPS" else ""
-            infoText.text = "${LiveMonitor.recordRows} samples · ${LiveMonitor.recordFile?.name ?: ""}$gps"
+            val f = LiveMonitor.recordFilter
+            infoText.text = if (f == null) "${LiveMonitor.recordRows} samples · All sites$gps"
+            else {
+                val on = LiveMonitor.latest?.let { f.matches(it) } == true
+                "Site ${f.label}: ${LiveMonitor.recordRows} saved" + (if (on) "" else " · not on this site") + " · ${LiveMonitor.skipped} skipped$gps"
+            }
         } else {
             statusText.text = "Idle"
             statusText.setTextColor(C.TEXT)
@@ -242,10 +249,67 @@ class MainActivity : Activity(), LiveMonitor.Listener {
                 .setTitle("GPS is off")
                 .setMessage("Turn on Location so the drive test can record your route.")
                 .setPositiveButton("Open settings") { _, _ -> startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
-                .setNegativeButton("Start anyway") { _, _ -> DriveTestService.start(this) }
+                .setNegativeButton("Start anyway") { _, _ -> chooseRecordMode() }
                 .show()
             return
         }
+        chooseRecordMode()
+    }
+
+    /** Ask: record all sites, or only one site (no neighbours). */
+    private fun chooseRecordMode() {
+        val s = LiveMonitor.latest
+        val labels = ArrayList<String>()
+        val filters = ArrayList<RecordFilter?>()
+        labels.add("All sites (normal drive test)"); filters.add(null)
+        s?.site?.let { m ->
+            val name = m.site?.let { if (it.name != it.siteId) " – ${it.name}" else "" } ?: ""
+            labels.add("Serving now: ${m.label}$name"); filters.add(RecordFilter(m.key, m.label))
+        }
+        if (s?.lat != null && s.lon != null) {
+            for ((site, d) in SiteDb.nearest(s.lat, s.lon, 8)) {
+                if (filters.any { it?.siteKey.equals(site.siteId, true) }) continue
+                labels.add("${site.siteId}${if (site.name != site.siteId) " – " + site.name else ""}  (${SiteDb.distText(d)})")
+                filters.add(RecordFilter(site.siteId, site.siteId))
+            }
+        }
+        labels.add("Type Site ID / eNB ID…"); filters.add(null)
+        val manualIdx = labels.size - 1
+        AlertDialog.Builder(this)
+            .setTitle("Which site to record?")
+            .setItems(labels.toTypedArray()) { _, which ->
+                if (which == manualIdx) askSiteId()
+                else startDriveTest(filters[which])
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun askSiteId() {
+        val input = android.widget.EditText(this).apply {
+            hint = "e.g. KTM0123 or 104001"
+            setSingleLine()
+        }
+        val box = android.widget.FrameLayout(this).apply {
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(input)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Record only this site")
+            .setMessage("Enter the Site ID from your site list, or the eNB ID shown on the CELL tab. Only samples served by this site are saved; neighbour cells are not logged.")
+            .setView(box)
+            .setPositiveButton("Start") { _, _ ->
+                val t = input.text.toString().trim()
+                if (t.isEmpty()) return@setPositiveButton
+                val site = SiteDb.findById(t)
+                startDriveTest(RecordFilter(site?.siteId ?: t, site?.siteId ?: t))
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun startDriveTest(filter: RecordFilter?) {
+        LiveMonitor.pendingFilter = filter
         DriveTestService.start(this)
     }
 
@@ -324,12 +388,100 @@ class MainActivity : Activity(), LiveMonitor.Listener {
     private fun shareFile(f: File) {
         val uri = LogFileProvider.uri(this, f)
         val send = Intent(Intent.ACTION_SEND).apply {
-            type = "text/csv"
+            type = LogFileProvider.mime(f.name)
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_SUBJECT, "Drive test ${f.nameWithoutExtension}")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        startActivity(Intent.createChooser(send, "Share drive test CSV"))
+        startActivity(Intent.createChooser(send, "Share ${f.name}"))
+    }
+
+    private fun openFile(f: File) {
+        val i = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(LogFileProvider.uri(this@MainActivity, f), LogFileProvider.mime(f.name))
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try { startActivity(i) }
+        catch (e: Exception) { Toast.makeText(this, "No app installed to open ${f.extension.uppercase()} files", Toast.LENGTH_LONG).show() }
+    }
+
+    private fun fileReady(f: File, what: String) {
+        AlertDialog.Builder(this)
+            .setTitle("$what ready")
+            .setMessage(f.name)
+            .setPositiveButton("Share") { _, _ -> shareFile(f) }
+            .setNeutralButton("Save to phone") { _, _ -> saveFile(f) }
+            .setNegativeButton("Open") { _, _ -> openFile(f) }
+            .show()
+    }
+
+    private fun exportKml(f: File) {
+        Toast.makeText(this, "Making KML…", Toast.LENGTH_SHORT).show()
+        Thread {
+            val out = File(LogFileProvider.dir(this), f.nameWithoutExtension + ".kml")
+            val err = try { KmlWriter.write(LogData.read(f), out); null } catch (e: Exception) { e.message ?: e.toString() }
+            runOnUiThread {
+                if (err == null) fileReady(out, "KML file")
+                else Toast.makeText(this, "KML failed: $err", Toast.LENGTH_LONG).show()
+            }
+        }.start()
+    }
+
+    private fun makeReport(f: File) {
+        ReportMaker(this, f) { pdf, err ->
+            if (pdf != null) fileReady(pdf, "PDF report")
+            else if (err != null) Toast.makeText(this, err, Toast.LENGTH_LONG).show()
+        }.start()
+    }
+
+    // ───── site list ─────
+    @Suppress("DEPRECATION")
+    private fun uploadSites() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf(
+                "text/csv", "text/comma-separated-values", "text/plain", "application/csv",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                "application/vnd.ms-excel", "application/octet-stream"
+            ))
+        }
+        try { startActivityForResult(i, REQ_SITES) }
+        catch (e: Exception) { Toast.makeText(this, "No file manager available", Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun importSites(uri: android.net.Uri) {
+        var name = "site list"
+        try {
+            contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) name = c.getString(0) ?: name
+            }
+        } catch (e: Exception) {}
+        Toast.makeText(this, "Reading $name…", Toast.LENGTH_SHORT).show()
+        Thread {
+            val r = SiteDb.import(this, uri, name)
+            runOnUiThread {
+                AlertDialog.Builder(this)
+                    .setTitle(if (r.ok) "Site list loaded" else "Could not load site list")
+                    .setMessage(r.message)
+                    .setPositiveButton("OK", null)
+                    .show()
+                LiveMonitor.latest?.let { onSample(it) }
+                if (tab == 3) logsPage.refresh()
+            }
+        }.start()
+    }
+
+    private fun confirmClearSites() {
+        AlertDialog.Builder(this)
+            .setTitle("Remove site list?")
+            .setMessage("${SiteDb.sites.size} sites will be removed from the app. Your drive-test logs are not affected.")
+            .setPositiveButton("Remove") { _, _ ->
+                SiteDb.clear(this)
+                logsPage.refresh()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     @Suppress("DEPRECATION")
@@ -337,7 +489,7 @@ class MainActivity : Activity(), LiveMonitor.Listener {
         pendingSave = f
         val i = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
-            type = "text/csv"
+            type = LogFileProvider.mime(f.name)
             putExtra(Intent.EXTRA_TITLE, f.name)
         }
         try { startActivityForResult(i, REQ_SAVE) }
@@ -347,6 +499,10 @@ class MainActivity : Activity(), LiveMonitor.Listener {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_SITES && resultCode == RESULT_OK) {
+            data?.data?.let { importSites(it) }
+            return
+        }
         if (requestCode != REQ_SAVE || resultCode != RESULT_OK) return
         val uri = data?.data ?: return
         val f = pendingSave ?: return

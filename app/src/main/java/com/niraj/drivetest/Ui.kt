@@ -264,3 +264,96 @@ class TrackOverlay(private val density: Float) : Overlay() {
         }
     }
 }
+
+/** Plain coloured dots (used for report maps). */
+class DotsOverlay(private val density: Float) : Overlay() {
+    var dots: List<Pair<GeoPoint, Int>> = emptyList()
+    var radius = 4.5f
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; color = 0x66000000; strokeWidth = 0.8f * density
+    }
+    private val pt = Point()
+
+    override fun draw(c: Canvas, mapView: MapView, shadow: Boolean) {
+        if (shadow) return
+        val proj = mapView.projection
+        val r = radius * density
+        for ((g, col) in dots) {
+            proj.toPixels(g, pt)
+            p.color = col
+            c.drawCircle(pt.x.toFloat(), pt.y.toFloat(), r, p)
+            c.drawCircle(pt.x.toFloat(), pt.y.toFloat(), r, edge)
+        }
+    }
+}
+
+/**
+ * Sites from the uploaded site list: tower markers with Site ID labels,
+ * the serving site highlighted and a line from the phone to it.
+ */
+class SiteOverlay(private val density: Float) : Overlay() {
+    var serving: Site? = null
+    var here: GeoPoint? = null
+    var extraLabels: Map<String, String> = emptyMap()   // siteId -> text shown under the ID (report)
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 1.5f * density; color = 0xFFFFFFFF.toInt()
+    }
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 2.5f * density; color = 0xFFDB2777.toInt()
+        pathEffect = DashPathEffect(floatArrayOf(8f * density, 6f * density), 0f)
+    }
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 11.5f * density; typeface = Typeface.DEFAULT_BOLD; color = 0xFF111827.toInt()
+    }
+    private val textBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE6FFFFFF.toInt() }
+    private val path = android.graphics.Path()
+    private val pt = Point()
+    private val rect = RectF()
+
+    override fun draw(c: Canvas, mapView: MapView, shadow: Boolean) {
+        if (shadow || SiteDb.isEmpty) return
+        val proj = mapView.projection
+        val box = mapView.boundingBox
+        val zoom = mapView.zoomLevelDouble
+        val srv = serving
+
+        val h = here
+        if (srv != null && h != null) {
+            proj.toPixels(GeoPoint(srv.lat, srv.lon), pt)
+            val sx = pt.x.toFloat(); val sy = pt.y.toFloat()
+            proj.toPixels(h, pt)
+            c.drawLine(pt.x.toFloat(), pt.y.toFloat(), sx, sy, line)
+        }
+
+        var drawn = 0
+        for (s in SiteDb.sites) {
+            if (s.lat > box.latNorth || s.lat < box.latSouth || s.lon > box.lonEast || s.lon < box.lonWest) continue
+            if (++drawn > 600) break
+            proj.toPixels(GeoPoint(s.lat, s.lon), pt)
+            val isServing = srv != null && s.siteId == srv.siteId
+            val r = (if (isServing) 11f else 7.5f) * density
+            val x = pt.x.toFloat(); val y = pt.y.toFloat()
+            path.reset()
+            path.moveTo(x, y - r)
+            path.lineTo(x + r * 0.9f, y + r * 0.7f)
+            path.lineTo(x - r * 0.9f, y + r * 0.7f)
+            path.close()
+            fill.color = if (isServing) 0xFFDB2777.toInt() else 0xFF7C3AED.toInt()
+            c.drawPath(path, fill)
+            c.drawPath(path, stroke)
+            if (zoom >= 12.5 || isServing) {
+                val label = s.siteId
+                val sub = extraLabels[s.siteId]
+                val w = maxOf(text.measureText(label), sub?.let { text.measureText(it) } ?: 0f)
+                val lines = if (sub != null) 2 else 1
+                val top = y + r * 0.8f + 2 * density
+                rect.set(x - w / 2 - 4 * density, top, x + w / 2 + 4 * density, top + lines * 14 * density + 3 * density)
+                c.drawRoundRect(rect, 4 * density, 4 * density, textBg)
+                c.drawText(label, x - text.measureText(label) / 2, top + 12 * density, text)
+                if (sub != null) c.drawText(sub, x - text.measureText(sub) / 2, top + 26 * density, text)
+            }
+        }
+    }
+}

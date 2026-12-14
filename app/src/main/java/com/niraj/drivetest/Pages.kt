@@ -25,9 +25,7 @@ import java.util.Locale
 class CellPage(private val ctx: Context) {
 
     val view: View
-    private val ratPill: TextView
-    private val opText: TextView
-    private val netText: TextView
+    private val banner: SiteBanner
     private val tileLabel = arrayOfNulls<TextView>(4)
     private val tileValue = arrayOfNulls<TextView>(4)
     private val tileUnit = arrayOfNulls<TextView>(4)
@@ -44,18 +42,9 @@ class CellPage(private val ctx: Context) {
             setPadding(ctx.dp(12), ctx.dp(4), ctx.dp(12), ctx.dp(16))
         }
 
-        // operator header
-        val head = ctx.card()
-        val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        ratPill = ctx.pill("—", C.NONE, sp = 15f)
-        row.addView(ratPill, lp(WRAP, WRAP))
-        val opCol = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(ctx.dp(12), 0, 0, 0) }
-        opText = ctx.label("Searching…", 17f, C.TEXT, true)
-        netText = ctx.label("", 12f, C.MUTED)
-        opCol.addView(opText); opCol.addView(netText)
-        row.addView(opCol, lp(0, WRAP, 1f))
-        head.addView(row)
-        col.addView(head, lp(MATCH, WRAP))
+        // big site / band banner
+        banner = SiteBanner(ctx, onMap = false)
+        col.addView(banner, lp(MATCH, WRAP))
 
         // signal tiles
         for (r in 0 until 2) {
@@ -152,17 +141,7 @@ class CellPage(private val ctx: Context) {
         val c = s.serving
         val rat = c?.rat ?: "LTE"
         setLabels(rat)
-        ratPill.text = when {
-            c == null -> "NO SERVICE"
-            s.nsa != null && c.rat == "LTE" -> "4G+5G"
-            c.rat == "NR" -> "5G"
-            c.rat == "LTE" -> "4G"
-            c.rat == "WCDMA" -> "3G"
-            else -> "2G"
-        }
-        ratPill.background = rounded(if (s.nsa != null) C.rat("NR") else C.rat(c?.rat), ctx.dp(20).toFloat())
-        opText.text = s.operator.ifEmpty { if (c == null) "No service" else "Unknown operator" }
-        netText.text = "${s.simLabel} · ${s.netType}" + (c?.band?.let { " · $it" } ?: "")
+        banner.update(s)
 
         tileValue[0]?.apply { text = fmt(c?.rsrp); setTextColor(C.rsrp(c?.rsrp)) }
         tileValue[1]?.apply { text = fmt(c?.rsrq); setTextColor(C.rsrq(c?.rsrq)) }
@@ -176,7 +155,7 @@ class CellPage(private val ctx: Context) {
         set("sector", fmt(c?.sector))
         set("pci", fmt(c?.pci))
         set("arfcn", fmt(c?.arfcn))
-        set("band", c?.band ?: "—")
+        set("band", Bands.pretty(c?.band) ?: "—")
         set("bw", c?.bwMhz?.let { "$it MHz" } ?: "—")
         set("ta", fmt(c?.ta))
         set("cqi", fmt(c?.cqi))
@@ -264,6 +243,110 @@ class GraphPage(ctx: Context) {
     }
 }
 
+// ───────────────────────────── SITE BANNER ─────────────────────────────
+
+/** Big, clear "which site / sector / band am I on" block (cell page and map). */
+class SiteBanner(private val ctx: Context, private val onMap: Boolean) : LinearLayout(ctx) {
+
+    private val pill: TextView
+    private val topLine: TextView
+    private val siteLine: TextView
+    private val idLine: TextView
+    private val bandLine: TextView
+    private val sigLine: TextView?
+    private val nearLine: TextView?
+
+    init {
+        orientation = VERTICAL
+        background = rounded(if (onMap) 0xEB131C2E.toInt() else C.CARD, ctx.dp(14).toFloat())
+        setPadding(ctx.dp(14), ctx.dp(10), ctx.dp(14), ctx.dp(10))
+
+        val row = LinearLayout(ctx).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        pill = ctx.pill("—", C.NONE, sp = if (onMap) 16f else 18f).apply {
+            setPadding(ctx.dp(12), ctx.dp(6), ctx.dp(12), ctx.dp(6))
+        }
+        row.addView(pill, lp(WRAP, WRAP))
+        val col = LinearLayout(ctx).apply { orientation = VERTICAL; setPadding(ctx.dp(12), 0, 0, 0) }
+        topLine = ctx.label("Searching…", 11.5f, C.MUTED)
+        siteLine = ctx.label("—", if (onMap) 20f else 24f, C.TEXT, true).apply { maxLines = 2 }
+        col.addView(topLine); col.addView(siteLine)
+        row.addView(col, lp(0, WRAP, 1f))
+        addView(row)
+
+        idLine = ctx.label("", if (onMap) 14f else 15f, C.TEXT, true, mono = true).apply { setPadding(0, ctx.dp(6), 0, 0) }
+        bandLine = ctx.label("", if (onMap) 14f else 15f, C.ACCENT, true, mono = true).apply { setPadding(0, ctx.dp(2), 0, 0) }
+        addView(idLine); addView(bandLine)
+        if (onMap) {
+            sigLine = ctx.label("", 13f, C.TEXT, true, mono = true).apply { setPadding(0, ctx.dp(2), 0, 0) }
+            nearLine = ctx.label("", 12f, 0xFFF0ABFC.toInt(), mono = true).apply { setPadding(0, ctx.dp(2), 0, 0) }
+            addView(sigLine); addView(nearLine)
+        } else { sigLine = null; nearLine = null }
+    }
+
+    fun update(s: Snapshot) {
+        val c = s.serving
+        pill.text = when {
+            c == null -> "—"
+            s.nsa != null && c.rat == "LTE" -> "4G+5G"
+            c.rat == "NR" -> "5G"
+            c.rat == "LTE" -> "4G"
+            c.rat == "WCDMA" -> "3G"
+            else -> "2G"
+        }
+        pill.background = rounded(if (s.nsa != null) C.rat("NR") else C.rat(c?.rat), ctx.dp(20).toFloat())
+        topLine.text = listOf(s.operator.ifEmpty { if (c == null) "No service" else "Unknown operator" }, s.simLabel, s.netType)
+            .filter { it.isNotEmpty() }.joinToString(" · ")
+
+        val m = s.site
+        val site = m?.site
+        siteLine.text = when {
+            c == null -> "No service"
+            site != null && site.name.isNotEmpty() && site.name != site.siteId -> site.name
+            site != null -> "Site ${site.siteId}"
+            m != null -> m.label
+            else -> c.rat
+        }
+        val sectorText = when (c?.rat) {
+            "LTE", "NR" -> c.sector?.let { "Sector $it" }
+            "WCDMA", "GSM" -> c.sector?.let { "Sector $it" }
+            else -> null
+        }
+        idLine.text = if (c == null) "" else listOfNotNull(
+            if (site != null) "Site ID ${site.siteId}" else null,
+            if (site == null && c.rat == "WCDMA") c.nodeId?.let { "RNC $it" } else null,
+            sectorText,
+            c.pci?.let { (if (c.rat == "WCDMA") "PSC " else if (c.rat == "GSM") "BSIC " else "PCI ") + it },
+            c.tac?.let { (if (c.rat == "LTE" || c.rat == "NR") "TAC " else "LAC ") + it }
+        ).joinToString(" · ") + if (site == null && !SiteDb.isEmpty && m != null) "  (not in site list)" else ""
+
+        val mhz = Bands.mhzText(Bands.dlMhz(c?.rat, c?.arfcn))
+        bandLine.text = if (c == null) "" else listOfNotNull(
+            Bands.pretty(c.band) ?: c.rat,
+            mhz?.let { "$it MHz" },
+            c.arfcn?.let { (if (c.rat == "LTE") "EARFCN " else if (c.rat == "NR") "NR-ARFCN " else if (c.rat == "WCDMA") "UARFCN " else "ARFCN ") + it },
+            c.bwMhz?.let { "BW $it MHz" }
+        ).joinToString(" · ")
+
+        sigLine?.let { t ->
+            t.text = if (c == null) (if (s.lat == null) "Waiting for GPS…" else "") else buildString {
+                append(CellReader.primaryLabel(c.rat)).append(' ').append(fmt(c.rsrp))
+                if (c.sinr != null) append("  SINR ").append(c.sinr)
+                if (c.rsrq != null) append("  ").append(CellReader.qualityLabel(c.rat)).append(' ').append(c.rsrq)
+                if (LiveMonitor.isRecording) append("  ● ").append(LiveMonitor.track.size)
+                if (s.lat == null) append("\nWaiting for GPS…")
+            }
+            t.setTextColor(C.rsrp(c?.rsrp))
+        }
+        nearLine?.let { t ->
+            if (SiteDb.isEmpty || s.lat == null || s.lon == null) { t.visibility = View.GONE; return@let }
+            t.visibility = View.VISIBLE
+            val near = SiteDb.nearest(s.lat, s.lon, 3)
+            t.text = "▲ Near: " + near.joinToString("  ") { "${it.first.siteId} ${SiteDb.distText(it.second)}" } +
+                (site?.let { st -> "\n▲ Serving ${st.siteId}: " + SiteDb.distText(SiteDb.distanceM(s.lat, s.lon, st.lat, st.lon)) } ?: "")
+        }
+    }
+}
+
 // ───────────────────────────── MAP ─────────────────────────────
 
 class MapPage(act: Activity) {
@@ -281,8 +364,10 @@ class MapPage(act: Activity) {
 
     val view: View
     private val map = MapView(act)
-    private val overlay = TrackOverlay(act.resources.displayMetrics.density)
-    private val info: TextView
+    private val density = act.resources.displayMetrics.density
+    private val sites = SiteOverlay(density)
+    private val overlay = TrackOverlay(density)
+    private val banner = SiteBanner(act, onMap = true)
     private val followBtn: TextView
     private var follow = true
     private var zoomedToFix = false
@@ -293,6 +378,7 @@ class MapPage(act: Activity) {
         map.zoomController.setVisibility(CustomZoomButtonsController.Visibility.SHOW_AND_FADEOUT)
         map.controller.setZoom(13.0)
         map.controller.setCenter(GeoPoint(27.7172, 85.3240))
+        map.overlays.add(sites)
         map.overlays.add(overlay)
         map.setOnTouchListener { _, e ->
             if (e.action == MotionEvent.ACTION_MOVE) setFollow(false)
@@ -301,13 +387,8 @@ class MapPage(act: Activity) {
 
         val frame = FrameLayout(act)
         frame.addView(map, FrameLayout.LayoutParams(MATCH, MATCH))
-
-        info = act.label("Waiting for GPS…", 13f, C.TEXT, true, mono = true).apply {
-            background = rounded(0xE6131C2E.toInt(), act.dp(12).toFloat())
-            setPadding(act.dp(12), act.dp(8), act.dp(12), act.dp(8))
-        }
-        frame.addView(info, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP).apply {
-            setMargins(act.dp(10), act.dp(10), act.dp(10), 0)
+        frame.addView(banner, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP).apply {
+            setMargins(act.dp(8), act.dp(8), act.dp(8), 0)
         })
 
         followBtn = act.button("◎ FOLLOW", C.BLUE) { setFollow(!follow) }
@@ -326,8 +407,10 @@ class MapPage(act: Activity) {
                 legend.addView(act.label("●", 13f, col))
                 legend.addView(act.label(" $t  ", 11f, C.TEXT))
             }
+        legend.addView(act.label("▲", 13f, 0xFFDB2777.toInt()))
+        legend.addView(act.label(" site", 11f, C.TEXT))
         frame.addView(legend, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.START or Gravity.BOTTOM).apply {
-            setMargins(act.dp(10), 0, 0, act.dp(10))
+            setMargins(act.dp(10), 0, 0, act.dp(22))
         })
 
         val attribution = act.label("© OpenStreetMap contributors", 10f, 0xFF333333.toInt()).apply {
@@ -351,23 +434,13 @@ class MapPage(act: Activity) {
         overlay.points = LiveMonitor.track
         val here = if (s.lat != null && s.lon != null) GeoPoint(s.lat, s.lon) else null
         overlay.current = here
+        sites.here = here
+        sites.serving = s.site?.site
         if (here != null && follow) {
-            if (!zoomedToFix) { map.controller.setZoom(17.0); zoomedToFix = true }
+            if (!zoomedToFix) { map.controller.setZoom(16.0); zoomedToFix = true }
             map.controller.setCenter(here)
         }
-        val c = s.serving
-        info.text = if (c == null) "No service" + (if (here == null) " · waiting for GPS" else "")
-        else buildString {
-            append(c.rat).append(' ').append(CellReader.primaryLabel(c.rat)).append(' ').append(fmt(c.rsrp))
-            append("  PCI ").append(fmt(c.pci))
-            c.band?.let { append("  ").append(it) }
-            append('\n')
-            append(if (c.rat == "LTE") "eNB " else if (c.rat == "NR") "gNB " else "Node ")
-                .append(fmt(c.nodeId)).append('-').append(fmt(c.sector))
-            append("  TAC ").append(fmt(c.tac))
-            if (LiveMonitor.isRecording) append("  ● ").append(LiveMonitor.track.size).append(" pts")
-            if (here == null) append("\nWaiting for GPS fix…")
-        }
+        banner.update(s)
         map.invalidate()
     }
 
@@ -380,8 +453,12 @@ class MapPage(act: Activity) {
 
 class LogsPage(
     private val ctx: Context,
+    private val onUploadSites: () -> Unit,
+    private val onClearSites: () -> Unit,
     private val onShare: (File) -> Unit,
     private val onSave: (File) -> Unit,
+    private val onKml: (File) -> Unit,
+    private val onPdf: (File) -> Unit,
     private val onDelete: (File) -> Unit
 ) {
     val view: View
@@ -412,13 +489,28 @@ class LogsPage(
 
     fun refresh() {
         list.removeAllViews()
+
+        // site list card
+        val sc = ctx.card()
+        sc.addView(ctx.label("SITE LIST", 11f, 0xFFF0ABFC.toInt(), true))
+        sc.addView(ctx.label(
+            if (SiteDb.isEmpty) "No site list loaded. Upload a CSV or Excel (.xlsx) file with columns: Site ID, Site Name, Latitude, Longitude. Optional: eNB ID, Cell ID — used to know which site you are on."
+            else "${SiteDb.sites.size} sites loaded from ${SiteDb.sourceName}. Site names show on the CELL and MAP tabs, and nearby sites are drawn on the map.",
+            12.5f, C.TEXT).apply { setPadding(0, ctx.dp(4), 0, ctx.dp(10)) })
+        val sb = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        sb.addView(ctx.button(if (SiteDb.isEmpty) "UPLOAD SITE LIST" else "REPLACE LIST", 0xFF7C3AED.toInt()) { onUploadSites() },
+            lp(0, WRAP, 1.6f).apply { rightMargin = ctx.dp(6) })
+        if (!SiteDb.isEmpty) sb.addView(ctx.button("CLEAR", C.CARD2) { onClearSites() }, lp(0, WRAP, 1f))
+        sc.addView(sb)
+        list.addView(sc, lp(MATCH, WRAP).apply { bottomMargin = ctx.dp(12) })
+
         list.addView(ctx.label("Saved drive tests", 17f, C.TEXT, true).apply { setPadding(ctx.dp(4), ctx.dp(6), 0, 0) })
-        list.addView(ctx.label("CSV files open directly in Excel. Share to Gmail, Drive or WhatsApp, or save a copy to your phone.",
+        list.addView(ctx.label("CSV opens in Excel · KML opens in Google Earth · PDF report has maps and analysis (needs internet for the map background).",
             12f, C.MUTED).apply { setPadding(ctx.dp(4), ctx.dp(2), 0, ctx.dp(8)) })
         val files = LogFileProvider.list(ctx)
         if (files.isEmpty()) {
             list.addView(ctx.card().apply {
-                addView(ctx.label("No drive tests yet.\nPress START DRIVE TEST below to begin logging.", 14f, C.MUTED))
+                addView(ctx.label("No drive tests yet.\nPress START below to begin logging.", 14f, C.MUTED))
             })
             return
         }
@@ -426,7 +518,7 @@ class LogsPage(
         for (f in files) {
             val card = ctx.card()
             val top = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            top.addView(ctx.label(f.name, 14f, C.TEXT, true, mono = true), lp(0, WRAP, 1f))
+            top.addView(ctx.label(f.name, 13.5f, C.TEXT, true, mono = true), lp(0, WRAP, 1f))
             val isRec = recording != null && recording.absolutePath == f.absolutePath
             if (isRec) top.addView(ctx.pill("● REC", C.RED, sp = 10f))
             card.addView(top)
@@ -440,11 +532,15 @@ class LogsPage(
             ).joinToString(" · ")
             card.addView(ctx.label(meta, 12f, C.MUTED).apply { setPadding(0, ctx.dp(3), 0, ctx.dp(10)) })
             if (!isRec) {
-                val btns = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-                btns.addView(ctx.button("SHARE", C.BLUE) { onShare(f) }, lp(0, WRAP, 1f).apply { rightMargin = ctx.dp(6) })
-                btns.addView(ctx.button("SAVE TO PHONE", 0xFF0E7490.toInt()) { onSave(f) }, lp(0, WRAP, 1.4f).apply { rightMargin = ctx.dp(6) })
-                btns.addView(ctx.button("DELETE", C.CARD2) { onDelete(f) }, lp(0, WRAP, 1f))
-                card.addView(btns)
+                val b1 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+                b1.addView(ctx.button("PDF REPORT", 0xFFDB2777.toInt()) { onPdf(f) }, lp(0, WRAP, 1.3f).apply { rightMargin = ctx.dp(6) })
+                b1.addView(ctx.button("KML", 0xFF0E7490.toInt()) { onKml(f) }, lp(0, WRAP, 1f).apply { rightMargin = ctx.dp(6) })
+                b1.addView(ctx.button("SHARE CSV", C.BLUE) { onShare(f) }, lp(0, WRAP, 1.3f))
+                card.addView(b1)
+                val b2 = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, ctx.dp(6), 0, 0) }
+                b2.addView(ctx.button("SAVE CSV TO PHONE", C.CARD2) { onSave(f) }, lp(0, WRAP, 2f).apply { rightMargin = ctx.dp(6) })
+                b2.addView(ctx.button("DELETE", C.CARD2) { onDelete(f) }, lp(0, WRAP, 1f))
+                card.addView(b2)
             }
             list.addView(card, lp(MATCH, WRAP).apply { bottomMargin = ctx.dp(10) })
         }

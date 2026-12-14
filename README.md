@@ -52,8 +52,26 @@ Play Store needs a **signed AAB** (not an APK).
    - New personal developer accounts must run a closed test with at least 12 testers for 14 days before production.
 4. Bump `versionCode` in `app/build.gradle.kts` for each upload.
 
+## Site list (optional)
+LOGS tab → UPLOAD SITE LIST. CSV or Excel (.xlsx), first sheet, one header row:
+
+| Site ID | Site Name | Latitude | Longitude | eNB ID (optional) | Cell ID (optional) |
+|---|---|---|---|---|---|
+
+- The serving cell is matched to a site by eNB/gNB ID, by Cell ID (ECI/CID), or by Site ID when it equals the eNB ID.
+- Several rows per site (one per cell) are fine.
+- See `store/site_list_template.csv`.
+
+## Record mode
+START asks which site to record: **All sites**, the **serving site**, a **nearby site** from the site list, or a typed Site ID / eNB ID. In single-site mode only samples served by that site are saved and neighbour cells are not logged.
+
+## Exports (LOGS tab)
+- **SHARE CSV / SAVE CSV** – Excel. Has Site_ID, Site_Name, Sector, Band and DL_Freq_MHz columns, so it can be sorted/filtered by site directly.
+- **KML** – Google Earth: route coloured by RSRP (one folder per class) + serving sites.
+- **PDF REPORT** – overview, KPI table, RSRP/SINR distribution, automatic analysis, 3 maps (RSRP, SINR, serving sector) with OpenStreetMap background (needs internet), cell table and weak-coverage list.
+
 ## CSV columns
-Date, Time, Latitude, Longitude, GPS_Accuracy_m, Speed_kmh, Altitude_m, Bearing_deg, SIM, Operator, Network_Type, RAT, MCC, MNC, TAC_LAC, Cell_ID_ECI_NCI_CID, eNB_gNB_RNC_ID, Sector_LCID, PCI_PSC_BSIC, ARFCN, Band, BW_MHz, RSRP_RSCP_dBm, RSRQ_EcNo_dB, SINR_dB, RSSI_dBm, CQI, TA, Level, NR_NSA_SS_RSRP, NR_NSA_SS_RSRQ, NR_NSA_SS_SINR, Neighbor_Count, Neighbors
+Date, Time, Latitude, Longitude, GPS_Accuracy_m, Speed_kmh, Altitude_m, Bearing_deg, SIM, Operator, Network_Type, RAT, Site_ID, Site_Name, Sector, Band, DL_Freq_MHz, MCC, MNC, TAC_LAC, Cell_ID_ECI_NCI_CID, eNB_gNB_RNC_ID, PCI_PSC_BSIC, ARFCN, BW_MHz, RSRP_RSCP_dBm, RSRQ_EcNo_dB, SINR_dB, RSSI_dBm, CQI, TA, Level, NR_NSA_SS_RSRP, NR_NSA_SS_RSRQ, NR_NSA_SS_SINR, Record_Mode, Neighbor_Count, Neighbors
 
 ## Notes
 - Which fields appear depends on the phone's modem/firmware: some phones don't report SINR, CQI or bandwidth, or neighbours.

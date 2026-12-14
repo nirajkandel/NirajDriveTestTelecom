@@ -35,8 +35,19 @@ data class Snapshot(
     val netType: String,
     val serving: CellRec?,
     val neighbors: List<CellRec>,
-    val nsa: NrNsa?
+    val nsa: NrNsa?,
+    val site: SiteMatch? = null
 )
+
+/** Record only one site (its serving cells), or null = all sites. */
+data class RecordFilter(val siteKey: String, val label: String) {
+    fun matches(s: Snapshot): Boolean {
+        val m = s.site ?: return false
+        return m.key.equals(siteKey, ignoreCase = true) ||
+            (m.site?.siteId?.equals(siteKey, ignoreCase = true) == true) ||
+            s.serving?.nodeId?.toString() == siteKey
+    }
+}
 
 class TrackPoint(val point: GeoPoint, val value: Int?, val snap: Snapshot)
 
@@ -100,6 +111,7 @@ object LiveMonitor {
 
     private fun start() {
         running = true
+        SiteDb.load(app)
         val prefs = app.getSharedPreferences("ndt", Context.MODE_PRIVATE)
         subId = prefs.getInt("subId", -1)
         simLabel = prefs.getString("simLabel", "Default SIM") ?: "Default SIM"
@@ -255,7 +267,8 @@ object LiveMonitor {
             netType = netLabel,
             serving = result.serving,
             neighbors = result.neighbors,
-            nsa = result.nsa
+            nsa = result.nsa,
+            site = SiteDb.match(result.serving, if (fresh) loc!!.latitude else null, if (fresh) loc!!.longitude else null)
         )
 
         latest = s
@@ -263,8 +276,11 @@ object LiveMonitor {
         while (history.size > HISTORY) history.removeFirst()
 
         val rec = recorder
-        if (rec != null) {
-            rec.write(s)
+        val f = recordFilter
+        val keep = f == null || f.matches(s)
+        if (rec != null && !keep) skipped++
+        if (rec != null && keep) {
+            rec.write(s, f)
             if (s.lat != null && s.lon != null) {
                 track.add(TrackPoint(GeoPoint(s.lat, s.lon), s.serving?.rsrp, s))
                 if (track.size > MAX_TRACK) track.removeAt(0)
@@ -273,12 +289,22 @@ object LiveMonitor {
         for (l in listeners.toList()) l.onSample(s)
     }
 
+    /** Chosen in the "which site?" dialog just before the service starts. */
+    var pendingFilter: RecordFilter? = null
+    var recordFilter: RecordFilter? = null; private set
+    var skipped = 0; private set
+
     fun startRecording(ctx: Context): File? {
         if (recorder != null) return recorder?.file
-        val name = "NDT_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".csv"
+        val f = pendingFilter
+        pendingFilter = null
+        val tag = f?.let { "_" + it.siteKey.filter { c -> c.isLetterOrDigit() || c == '-' }.take(24) } ?: ""
+        val name = "NDT$tag" + "_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".csv"
         val file = File(LogFileProvider.dir(ctx), name)
         return try {
             recorder = CsvRecorder(file)
+            recordFilter = f
+            skipped = 0
             recordStart = System.currentTimeMillis()
             track.clear()
             notifyState()
@@ -292,6 +318,7 @@ object LiveMonitor {
     fun stopRecording() {
         val r = recorder ?: return
         recorder = null
+        recordFilter = null
         r.close()
         lastFinished = Pair(r.file, r.rows)
         notifyState()
