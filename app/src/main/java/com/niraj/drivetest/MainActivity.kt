@@ -61,7 +61,7 @@ class MainActivity : Activity(), LiveMonitor.Listener {
         }
         val titleCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         titleCol.addView(label("Niraj Drive Test", 20f, C.TEXT, true))
-        titleCol.addView(label("Network drive test & cell monitor", 12f, C.MUTED))
+        titleCol.addView(label("Network drive test & cell monitor · v" + appVersion(), 12f, C.MUTED))
         header.addView(titleCol, lp(0, WRAP, 1f))
         simChip = pill("SIM ▾", C.CARD2, C.TEXT, 12f).apply {
             setPadding(dp(12), dp(7), dp(12), dp(7))
@@ -90,7 +90,7 @@ class MainActivity : Activity(), LiveMonitor.Listener {
         cellPage = CellPage(this)
         mapPage = MapPage(this)
         graphPage = GraphPage(this)
-        logsPage = LogsPage(this, ::uploadSites, ::confirmClearSites, ::shareFile, ::saveFile, ::exportKml, ::makeReport, ::confirmDelete)
+        logsPage = LogsPage(this, ::uploadSites, ::confirmClearSites, ::siteTemplate, ::shareFile, ::saveFile, ::exportKml, ::makeReport, ::confirmDelete)
         pages = listOf(cellPage.view, mapPage.view, graphPage.view, logsPage.view)
         pages.forEach { content.addView(it, FrameLayout.LayoutParams(MATCH, MATCH)) }
         root.addView(content, lp(MATCH, 0, 1f))
@@ -130,6 +130,10 @@ class MainActivity : Activity(), LiveMonitor.Listener {
         updateSimChip()
         showDisclosureThenAsk()
     }
+
+    private fun appVersion(): String = try {
+        packageManager.getPackageInfo(packageName, 0).versionName ?: "?"
+    } catch (e: Exception) { "?" }
 
     @Suppress("DEPRECATION")
     private fun setupEdgeToEdge() {
@@ -470,6 +474,19 @@ class MainActivity : Activity(), LiveMonitor.Listener {
                 if (tab == 3) logsPage.refresh()
             }
         }.start()
+    }
+
+    /** Example site list the user can fill in Excel and upload. */
+    private fun siteTemplate() {
+        val f = File(LogFileProvider.dir(this), "site_list_template.csv")
+        try {
+            f.writeText("\uFEFFSite ID,Site Name,Latitude,Longitude\r\n" +
+                "EXAMPLE001,Example site 1,27.69500,85.31400\r\n" +
+                "EXAMPLE002,Example site 2,27.67850,85.34950\r\n", Charsets.UTF_8)
+            fileReady(f, "Site list template")
+        } catch (e: Exception) {
+            Toast.makeText(this, "Could not make template: ${e.message}", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun confirmClearSites() {

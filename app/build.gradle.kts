@@ -29,6 +29,14 @@ android {
     }
 
     signingConfigs {
+        // Fixed debug key: every GitHub build gets the same signature,
+        // so a new APK installs over the old one without uninstalling.
+        getByName("debug") {
+            storeFile = file("ndt-debug.p12")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         create("release") {
             if (releaseStore != null) {
                 storeFile = rootProject.file(releaseStore)
@@ -55,6 +63,11 @@ android {
         abortOnError = false
         checkReleaseBuilds = false
     }
+}
+
+// APK file name shows the version, e.g. NirajDriveTest-v1.1.0-debug.apk
+base {
+    archivesName.set("NirajDriveTest-v" + android.defaultConfig.versionName)
 }
 
 kotlin {

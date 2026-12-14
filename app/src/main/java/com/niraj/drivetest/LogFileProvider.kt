@@ -28,7 +28,7 @@ class LogFileProvider : ContentProvider() {
         }
 
         fun list(ctx: Context): List<File> =
-            dir(ctx).listFiles { f -> f.isFile && f.name.endsWith(".csv") }
+            dir(ctx).listFiles { f -> f.isFile && f.name.endsWith(".csv") && !f.name.startsWith("site_list") }
                 ?.sortedByDescending { it.lastModified() } ?: emptyList()
     }
 
